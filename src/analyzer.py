@@ -5853,7 +5853,7 @@ Output the complete Decision Dashboard in JSON format."""
         if len(fenced_matches) == 1:
             match = fenced_matches[0]
             outside = (text[:match.start()] + text[match.end():]).strip()
-            if outside:
+            if outside and self._contains_embedded_json_object(outside):
                 raise ValueError("ambiguous_json")
             fence_lang = (match.group("lang") or "").strip().lower()
             if fence_lang not in {"", "json"}:
@@ -5862,6 +5862,16 @@ Output the complete Decision Dashboard in JSON format."""
             data = self._load_analysis_json_candidate(json_str)
             return json_str, data
         if "```" in text:
+            open_match = re.search(
+                r"```[ \t]*(?:json)?[ \t]*\n?", text, flags=re.IGNORECASE
+            )
+            if open_match:
+                candidate = text[open_match.end():].strip().rstrip("`").strip()
+                try:
+                    data = self._load_analysis_json_candidate(candidate)
+                    return candidate, data
+                except Exception:
+                    pass
             raise ValueError("ambiguous_json")
 
         try:
@@ -5885,7 +5895,14 @@ Output the complete Decision Dashboard in JSON format."""
             else:
                 if stripped[end:].strip():
                     raise
-            if not (stripped.startswith("{") and stripped.endswith("}")):
+            if stripped.startswith("```"):
+                stripped = re.sub(
+                    r"^```[ \t]*[A-Za-z0-9_-]*[ \t]*\n?",
+                    "",
+                    stripped,
+                    flags=re.IGNORECASE,
+                ).rstrip("`").strip()
+            if not stripped.startswith("{"):
                 raise
             repaired = self._fix_json_string(stripped)
             data = json.loads(repaired)
