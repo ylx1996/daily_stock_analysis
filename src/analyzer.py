@@ -3192,7 +3192,7 @@ Output strictly in the following JSON format. This is a complete Decision Dashbo
                 self._router = create_router(
                     prepared_router_model_list,
                     routing_strategy="simple-shuffle",
-                    num_retries=2,
+                    num_retries=4,
                     router_factory=Router if Router is not create_router else None,
                     config=config,
                 )
@@ -3249,7 +3249,7 @@ Output strictly in the following JSON format. This is a complete Decision Dashbo
                 self._router = create_router(
                     prepared_legacy_model_list,
                     routing_strategy="simple-shuffle",
-                    num_retries=2,
+                    num_retries=4,
                     router_factory=Router if Router is not create_router else None,
                     config=config,
                 )
@@ -4150,6 +4150,7 @@ Output strictly in the following JSON format. This is a complete Decision Dashbo
                         {"role": "user", "content": prompt},
                     ],
                     "max_tokens": max_tokens,
+                    "num_retries": 4,
                 }
                 if requested_timeout not in (None, ""):
                     call_kwargs["timeout"] = requested_timeout
