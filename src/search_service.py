@@ -469,6 +469,9 @@ class TavilySearchProvider(BaseSearchProvider):
                 "include_answer": False,
                 "include_raw_content": False,
                 "days": days,  # 搜索最近天数的内容
+                # general 搜索默认不返回 published_date（仅 topic=news 自动返回），
+                # 导致业绩预期等栏目条目全部「日期未知」、模型无法核验 180 日时效
+                "include_published_date": True,
             }
             if topic is not None:
                 search_kwargs["topic"] = topic
