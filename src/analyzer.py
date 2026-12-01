@@ -5440,7 +5440,7 @@ Below are the news search results for **{stock_name}({code})** (news/risk/cataly
 3. 📊 **Earnings expectations**: earnings previews/forecasts, semi-annual or annual earnings alerts, earnings flash reports, and earnings commentary from the dedicated earnings section within the last 180 days (each with a verifiable publish date); for index ETFs use constituent-level earnings, never fund-company financials
 4. 🕒 **Time rules (mandatory)**:
    - Every item written to `risk_alerts` / `positive_catalysts` / `latest_news` must include a specific date (YYYY-MM-DD) and fall within the last {news_window_days} days; ignore older or undated items
-   - `earnings_outlook` may use dated (within 180 days) earnings items of any type from the earnings section — previews, semi-annual/annual alerts, flash reports or commentary; do not discard that section because of the {news_window_days}-day rule, and do not restrict it to annual-report previews only
+   - `earnings_outlook` must be built from dated (within 180 days) items in the earnings section — previews, semi-annual/annual alerts, flash reports or commentary; when such items exist, summarize them (disclosed historical earnings count as the earnings outlook) and never output "data unavailable"; only output "data unavailable" when that section has zero dated item; do not discard that section because of the {news_window_days}-day rule, and do not restrict it to annual-report previews only
    - Only when that section has no usable item, state that earnings data is unavailable
 
 ```
@@ -5455,7 +5455,7 @@ Below are the news search results for **{stock_name}({code})** (news/risk/cataly
 3. 📊 **业绩预期**：从【📊 业绩预期】栏目中提取近180日内带发布日期的业绩预告（含半年度/季度）、业绩快报、财报前瞻与业绩解读；指数 ETF 使用指数成分股整体业绩，不得用基金公司财报替代
 4. 🕒 **时间规则（强制）**：
    - 输出到 `risk_alerts` / `positive_catalysts` / `latest_news` 的每一条都必须带具体日期（YYYY-MM-DD）且发布日期在近{news_window_days}日内；超窗或时间未知的一律忽略
-   - `earnings_outlook` 可使用【📊 业绩预期】栏目中发布日期在近180日内的任意类型业绩条目（业绩预告、业绩快报、财报前瞻、业绩解读）；不得因近{news_window_days}日窗口而丢弃该栏目，也不得仅限年报预告口径
+   - `earnings_outlook` 必须基于【📊 业绩预期】栏目中发布日期在近180日内的任意类型业绩条目（业绩预告、业绩快报、财报前瞻、业绩解读）撰写；只要有带日期的条目，就应总结这些数据（已披露的业绩也视作业绩预期依据），不得仅因缺少前瞻指引就输出"数据缺失，无法判断"；只有该栏目完全没有带日期的条目时，才写"数据缺失，无法判断"；不得因近{news_window_days}日窗口而丢弃该栏目，也不得仅限年报预告口径
    - 只有该栏目无可用条目时，才写"数据缺失，无法判断"
 
 ```
@@ -5584,7 +5584,7 @@ If the stock name shown above is "Stock {code}" or incorrect, **state the correc
 - **Concrete sniper levels**: buy price, stop-loss price, target price (to two decimals)
 - **Checklist**: mark each item with ✅/⚠️/❌
 - **News time compliance**: `latest_news`, `risk_alerts` and `positive_catalysts` must not contain information older than the last {news_window_days} days or with an unknown date
-- **Earnings outlook time compliance**: `earnings_outlook` is exempt from the {news_window_days}-day rule and may cite any dated earnings item (previews, alerts, flash reports, commentary) from the 180-day earnings section
+- **Earnings outlook time compliance**: `earnings_outlook` is exempt from the {news_window_days}-day rule and may cite any dated earnings item (previews, alerts, flash reports, commentary) from the 180-day earnings section; when such items exist it must summarize them and must not output "data unavailable" merely because forward guidance is absent
 - **Technical consistency**: never use mutually exclusive conclusions such as "bearish alignment" and "bullish alignment" as valid evidence at the same time; if fundamentals/events conflict with technicals, state explicitly "event-led, technicals not yet confirmed" or "fundamentals lean positive, but technicals are not yet confirmed"
 
 Output the complete Decision Dashboard in JSON format."""
@@ -5598,7 +5598,7 @@ Output the complete Decision Dashboard in JSON format."""
 - **具体狙击点位**：买入价、止损价、目标价（精确到分）
 - **检查清单**：每项用 ✅/⚠️/❌ 标记
 - **消息面时间合规**：`latest_news`、`risk_alerts`、`positive_catalysts` 不得包含超出近{news_window_days}日或时间未知的信息
-- **业绩预期时间合规**：`earnings_outlook` 不受近{news_window_days}日限制，可引用近180日业绩栏目中任意带日期的业绩条目（业绩预告、业绩快报、财报前瞻、业绩解读）
+- **业绩预期时间合规**：`earnings_outlook` 不受近{news_window_days}日限制，可引用近180日业绩栏目中任意带日期的业绩条目（业绩预告、业绩快报、财报前瞻、业绩解读）；只要有带日期的条目就必须总结，不得仅因缺少前瞻指引就输出"数据缺失，无法判断"
 - **技术面一致性**：严禁把“空头排列”和“多头排列”等互斥结论同时当作有效依据；若基本面/事件面与技术面冲突，必须明确写“事件先行、技术待确认”或“基本面偏多，但技术面尚未确认”
  
 请输出完整的 JSON 格式决策仪表盘。"""
