@@ -5434,14 +5434,14 @@ Output strictly in the following JSON format. This is a complete Decision Dashbo
 """
         if news_context and english:
             prompt += f"""
-Below are the news search results for **{stock_name}({code})** from the last {news_window_days} days. Focus on extracting:
+Below are the news search results for **{stock_name}({code})** (news/risk/catalysts: last {news_window_days} days; earnings expectations: last 180 days). Focus on extracting:
 1. 🚨 **Risk alerts**: shareholder reductions, penalties, negative news
 2. 🎯 **Positive catalysts**: earnings, contracts, policy
-3. 📊 **Earnings expectations**: annual report previews, earnings flash reports
+3. 📊 **Earnings expectations**: annual report previews and earnings flash reports from the dedicated earnings section within the last 180 days; for index ETFs use constituent-level earnings, never fund-company financials
 4. 🕒 **Time rules (mandatory)**:
-   - Every item written to `risk_alerts` / `positive_catalysts` / `latest_news` must include a specific date (YYYY-MM-DD)
-   - Ignore all news older than the last {news_window_days} days
-   - Ignore all news whose publication date is unknown or cannot be determined
+   - Every item written to `risk_alerts` / `positive_catalysts` / `latest_news` must include a specific date (YYYY-MM-DD) and fall within the last {news_window_days} days; ignore older or undated items
+   - `earnings_outlook` may use earnings previews/flash reports dated within the last 180 days from the earnings section; do not discard that section because of the {news_window_days}-day rule
+   - Only when that section has no usable item, state that earnings data is unavailable
 
 ```
 {news_context}
@@ -5449,14 +5449,14 @@ Below are the news search results for **{stock_name}({code})** from the last {ne
 """
         elif news_context:
             prompt += f"""
-以下是 **{stock_name}({code})** 近{news_window_days}日的新闻搜索结果，请重点提取：
+以下是 **{stock_name}({code})** 的情报搜索结果（风险/催化/最新动态限近{news_window_days}日，业绩预期限近180日），请重点提取：
 1. 🚨 **风险警报**：减持、处罚、利空
 2. 🎯 **利好催化**：业绩、合同、政策
-3. 📊 **业绩预期**：年报预告、业绩快报
+3. 📊 **业绩预期**：仅从【📊 业绩预期】栏目中提取近180日内的年报预告、业绩快报；指数 ETF 使用指数成分股整体业绩，不得用基金公司财报替代
 4. 🕒 **时间规则（强制）**：
-   - 输出到 `risk_alerts` / `positive_catalysts` / `latest_news` 的每一条都必须带具体日期（YYYY-MM-DD）
-   - 超出近{news_window_days}日窗口的新闻一律忽略
-   - 时间未知、无法确定发布日期的新闻一律忽略
+   - 输出到 `risk_alerts` / `positive_catalysts` / `latest_news` 的每一条都必须带具体日期（YYYY-MM-DD）且发布日期在近{news_window_days}日内；超窗或时间未知的一律忽略
+   - `earnings_outlook` 可使用【📊 业绩预期】栏目中发布日期在近180日内的年报预告、业绩快报；不得因近{news_window_days}日窗口而丢弃该栏目
+   - 只有该栏目无可用条目时，才写"数据缺失，无法判断"
 
 ```
 {news_context}
@@ -5584,6 +5584,7 @@ If the stock name shown above is "Stock {code}" or incorrect, **state the correc
 - **Concrete sniper levels**: buy price, stop-loss price, target price (to two decimals)
 - **Checklist**: mark each item with ✅/⚠️/❌
 - **News time compliance**: `latest_news`, `risk_alerts` and `positive_catalysts` must not contain information older than the last {news_window_days} days or with an unknown date
+- **Earnings outlook time compliance**: `earnings_outlook` is exempt from the {news_window_days}-day rule and may cite earnings previews/flash reports from the 180-day earnings section
 - **Technical consistency**: never use mutually exclusive conclusions such as "bearish alignment" and "bullish alignment" as valid evidence at the same time; if fundamentals/events conflict with technicals, state explicitly "event-led, technicals not yet confirmed" or "fundamentals lean positive, but technicals are not yet confirmed"
 
 Output the complete Decision Dashboard in JSON format."""
@@ -5597,6 +5598,7 @@ Output the complete Decision Dashboard in JSON format."""
 - **具体狙击点位**：买入价、止损价、目标价（精确到分）
 - **检查清单**：每项用 ✅/⚠️/❌ 标记
 - **消息面时间合规**：`latest_news`、`risk_alerts`、`positive_catalysts` 不得包含超出近{news_window_days}日或时间未知的信息
+- **业绩预期时间合规**：`earnings_outlook` 不受近{news_window_days}日限制，可引用近180日业绩栏目中的年报预告、业绩快报
 - **技术面一致性**：严禁把“空头排列”和“多头排列”等互斥结论同时当作有效依据；若基本面/事件面与技术面冲突，必须明确写“事件先行、技术待确认”或“基本面偏多，但技术面尚未确认”
  
 请输出完整的 JSON 格式决策仪表盘。"""
