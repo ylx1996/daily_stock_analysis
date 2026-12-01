@@ -4682,7 +4682,7 @@ class SearchService:
                 {
                     'name': 'earnings',
                     'query': (
-                        f"{effective_name} {stock_code} index performance composition outlook"
+                        f"{effective_name} top constituents earnings growth quarterly results"
                         if is_index_etf else f"{effective_name} earnings revenue profit growth forecast"
                     ),
                     'desc': 'earnings outlook',
@@ -4739,7 +4739,7 @@ class SearchService:
                 {
                     'name': 'earnings',
                     'query': (
-                        f"{stock_name} 指数成分 净值 跟踪表现"
+                        f"{stock_name} 成分股 业绩 盈利 增长 财报"
                         if is_index_etf else f"{stock_name} 业绩预告 财报 营收 净利润 同比增长"
                     ),
                     'desc': 'earnings outlook',
