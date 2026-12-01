@@ -4739,7 +4739,9 @@ class SearchService:
                 {
                     'name': 'earnings',
                     'query': (
-                        f"{stock_name} 成分股 业绩 盈利 增长 财报"
+                        # 基金名（如"上证50ETF华夏"）会把搜索锚定在基金份额/净值新闻上，
+                        # 截取 ETF 前缀得到指数名（"上证50"）才能搜到成分股业绩
+                        f"{stock_name.split('ETF')[0].strip()} 成分股 业绩 盈利 增长 财报"
                         if is_index_etf else f"{stock_name} 业绩预告 财报 营收 净利润 同比增长"
                     ),
                     'desc': 'earnings outlook',
