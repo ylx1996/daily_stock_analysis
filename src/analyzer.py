@@ -5457,7 +5457,7 @@ Below are the news search results for **{stock_name}({code})** (news/risk/cataly
 2. 🎯 **Positive catalysts**: earnings, contracts, policy
 3. 📊 **Earnings expectations**: earnings previews/forecasts, semi-annual or annual earnings alerts, earnings flash reports, and earnings commentary from the dedicated earnings section within the last 180 days (each with a verifiable publish date); for index ETFs use constituent-level earnings, never fund-company financials
 4. 🕒 **Time rules (mandatory)**:
-   - Every item written to `risk_alerts` / `positive_catalysts` / `latest_news` must include a specific date (YYYY-MM-DD) and fall within the last {news_window_days} days; ignore older or undated items
+   - Every item written to `risk_alerts` / `positive_catalysts` / `latest_news` must include a specific date (YYYY-MM-DD) and fall within the last {news_window_days} days. Ignore all news older than the last {news_window_days} days and any undated items.
    - `earnings_outlook` must be built from dated (within 180 days) items in the earnings section — previews, semi-annual/annual alerts, flash reports or commentary; when such items exist, summarize them (disclosed historical earnings count as the earnings outlook) and never output "data unavailable"; only output "data unavailable" when that section has zero dated item; do not discard that section because of the {news_window_days}-day rule, and do not restrict it to annual-report previews only
    - Only when that section has no usable item, state that earnings data is unavailable
 
@@ -5467,12 +5467,12 @@ Below are the news search results for **{stock_name}({code})** (news/risk/cataly
 """
         elif news_context:
             prompt += f"""
-以下是 **{stock_name}({code})** 的情报搜索结果（风险/催化/最新动态限近{news_window_days}日，业绩预期限近180日），请重点提取：
+以下是 **{stock_name}({code})** 近{news_window_days}日的新闻搜索结果（风险/催化/最新动态限近{news_window_days}日，业绩预期限近180日），请重点提取：
 1. 🚨 **风险警报**：减持、处罚、利空
 2. 🎯 **利好催化**：业绩、合同、政策
 3. 📊 **业绩预期**：从【📊 业绩预期】栏目中提取近180日内带发布日期的业绩预告（含半年度/季度）、业绩快报、财报前瞻与业绩解读；指数 ETF 使用指数成分股整体业绩，不得用基金公司财报替代
 4. 🕒 **时间规则（强制）**：
-   - 输出到 `risk_alerts` / `positive_catalysts` / `latest_news` 的每一条都必须带具体日期（YYYY-MM-DD）且发布日期在近{news_window_days}日内；超窗或时间未知的一律忽略
+   - 输出到 `risk_alerts` / `positive_catalysts` / `latest_news` 的每一条都必须带具体日期（YYYY-MM-DD）且发布日期在近{news_window_days}日内；超出近{news_window_days}日窗口的新闻一律忽略，时间未知、无法确定发布日期的新闻一律忽略
    - `earnings_outlook` 必须基于【📊 业绩预期】栏目中发布日期在近180日内的任意类型业绩条目（业绩预告、业绩快报、财报前瞻、业绩解读）撰写；只要有带日期的条目，就应总结这些数据（已披露的业绩也视作业绩预期依据），不得仅因缺少前瞻指引就输出"数据缺失，无法判断"；只有该栏目完全没有带日期的条目时，才写"数据缺失，无法判断"；不得因近{news_window_days}日窗口而丢弃该栏目，也不得仅限年报预告口径
    - 只有该栏目无可用条目时，才写"数据缺失，无法判断"
 
@@ -5877,7 +5877,7 @@ Output the complete Decision Dashboard in JSON format."""
         if len(fenced_matches) == 1:
             match = fenced_matches[0]
             outside = (text[:match.start()] + text[match.end():]).strip()
-            if outside and self._contains_embedded_json_object(outside):
+            if outside:
                 raise ValueError("ambiguous_json")
             fence_lang = (match.group("lang") or "").strip().lower()
             if fence_lang not in {"", "json"}:
