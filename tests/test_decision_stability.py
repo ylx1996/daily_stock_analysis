@@ -108,6 +108,26 @@ def test_downgrades_buy_near_resistance_without_fund_confirmation() -> None:
     assert result.dashboard["core_conclusion"]["signal_type"] == "🟡持有观望"
 
 
+def test_watch_calibration_replaces_stale_entry_plan_and_uses_actual_levels() -> None:
+    result = _result(decision_type="buy", operation_advice="买入", score=68, current_price=33.4)
+    result.dashboard["battle_plan"] = {
+        "position_strategy": {"suggested_position": "三成", "entry_plan": "立即建仓"},
+        "sniper_points": {"stop_loss": "29.50"},
+    }
+    stabilize_decision_with_structure(
+        result,
+        SimpleNamespace(support_levels=[30.0], resistance_levels=[34.0]),
+        _fund_flow(main=-100),
+    )
+
+    assert "34" in result.get_position_advice(False)
+    assert "30" in result.get_position_advice(True)
+    strategy = result.dashboard["battle_plan"]["position_strategy"]
+    assert "立即建仓" not in strategy["entry_plan"]
+    assert "三成" not in strategy["suggested_position"]
+    assert result.get_sniper_points()["stop_loss"] == "29.50"
+
+
 def test_downgrades_buy_mid_range_with_neutral_fund_flow() -> None:
     result = _result(
         decision_type="buy",

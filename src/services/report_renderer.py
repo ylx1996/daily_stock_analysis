@@ -76,6 +76,17 @@ def _single_line(val: Any, default: str = "") -> str:
     return text if text else default
 
 
+def dashboard_summary_hint(result: AnalysisResult, signal_text: str) -> str:
+    """Keep the decision intact: truncating a condition can turn it into an order."""
+    dashboard = getattr(result, "dashboard", None)
+    core = dashboard.get("core_conclusion") if isinstance(dashboard, dict) else None
+    sentence = core.get("one_sentence") if isinstance(core, dict) else None
+    text = _single_line(sentence) if isinstance(sentence, str) else ""
+    if not text or len(text) > 160 or text in (signal_text, "N/A", "数据缺失，无法判断"):
+        return ""
+    return f" — {text}"
+
+
 def _md_cell(val: Any, default: str = "N/A") -> str:
     """Sanitize a value for safe single-line GFM Markdown table cells."""
     text = _single_line(val, "")
@@ -198,6 +209,7 @@ def render(
             "result": r,
             "empty_news_disclosure": empty_news_disclosure(r, report_language),
             "signal_text": display_advice,
+            "summary_hint": dashboard_summary_hint(r, display_advice),
             "signal_emoji": se,
             "stock_name": _escape_md(rn),
             "localized_operation_advice": display_advice,

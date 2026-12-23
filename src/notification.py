@@ -63,6 +63,7 @@ from src.schemas.decision_action import (
 from bot.models import BotMessage
 from src.utils.sanitize import sanitize_diagnostic_text
 from src.formatters import strip_hidden_markdown_metadata
+from src.services.report_renderer import dashboard_summary_hint
 from src.utils.data_processing import (
     signal_attribution_has_content,
     signal_attribution_weight_items,
@@ -1403,6 +1404,7 @@ class NotificationService(
                     f"{signal_text} | "
                     f"{labels['score_label']} {r.sentiment_score} | "
                     f"{localize_trend_prediction(r.trend_prediction, report_language)}"
+                    f"{dashboard_summary_hint(r, signal_text)}"
                 )
                 if self._report_summary_only:
                     news_disclosure = self._empty_news_disclosure(r, report_language)

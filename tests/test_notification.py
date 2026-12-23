@@ -1109,6 +1109,26 @@ class TestNotificationServiceReportGeneration(unittest.TestCase):
         self.assertIn("*分析模型: gemini/gemini-2.5-flash*", out)
 
     @mock.patch("src.notification.get_config")
+    def test_dashboard_summary_distinguishes_two_watch_signals(self, mock_get_config):
+        results = [
+            AnalysisResult(
+                code=code, name=code, sentiment_score=50, trend_prediction="震荡",
+                operation_advice="观望", analysis_summary="长篇分析不应在摘要里展开",
+                dashboard={"core_conclusion": {"one_sentence": sentence}},
+            )
+            for code, sentence in [("AAPL", "等收盘站回\n前高"), ("NVDA", "持仓守住前低，不加仓"), ("QQQ", "观望")]
+        ]
+        for enabled in (False, True):
+            with self.subTest(renderer=enabled):
+                mock_get_config.return_value = _make_config(report_renderer_enabled=enabled)
+                report = NotificationService().generate_aggregate_report(results, "simple")
+                summary = report.split("\n---", 1)[0]
+                self.assertRegex(summary, r"AAPL.*等收盘站回 前高")
+                self.assertRegex(summary, r"NVDA.*持仓守住前低，不加仓")
+                self.assertNotIn("长篇分析", summary)
+                self.assertEqual(next(line for line in summary.splitlines() if "QQQ" in line).count("观望"), 1)
+
+    @mock.patch("src.notification.get_config")
     def test_generate_dashboard_report_shows_model_by_default(self, mock_get_config: mock.MagicMock):
         mock_get_config.return_value = _make_config(report_renderer_enabled=False)
         service = NotificationService()

@@ -1826,6 +1826,15 @@ def _apply_hold_watch_dashboard(
         dashboard["core_conclusion"] = core
     core["signal_type"] = "🟡持有观望" if language == "zh" else "🟡 Hold / Watch"
     core["one_sentence"] = f"{advice}：{reason}" if language == "zh" else f"{advice}: {reason}"
+    if language == "zh":
+        # Only cite levels on the correct side of the price. A broken support is not a floor.
+        if current_price and current_price > 0:
+            if resistance and resistance > current_price:
+                no_position = f"暂不开仓。等收盘放量站上{resistance}且资金回流，再评估入场。"
+            if support and 0 < support <= current_price:
+                has_position = f"暂不加仓。若收盘跌破{support}，支撑失效，复核减仓条件。"
+        if flow_bias == "unavailable":
+            core["one_sentence"] = "先不加仓，等量价与资金流共同确认再评估。"
 
     position_advice = core.get("position_advice")
     if not isinstance(position_advice, dict):
@@ -1833,6 +1842,15 @@ def _apply_hold_watch_dashboard(
         core["position_advice"] = position_advice
     position_advice["no_position"] = no_position
     position_advice["has_position"] = has_position
+
+    # Keep the original stop/target for review, but retire the superseded sizing and entry instructions.
+    battle = dashboard.get("battle_plan")
+    if isinstance(battle, dict) and isinstance(battle.get("position_strategy"), dict):
+        battle["position_strategy"].update(
+            suggested_position=_localized_text(language, zh="暂不增加仓位", en="No additional exposure", ko="추가 매수 보류"),
+            entry_plan=no_position,
+            risk_control=has_position,
+        )
 
     stability = {
         "applied": True,
@@ -2484,7 +2502,7 @@ class GeminiAnalyzer:
 
 1. **核心结论先行**：一句话说清该买该卖
 2. **分持仓建议**：空仓者和持仓者给不同建议
-3. **精确狙击点**：必须给出具体价格，不说模糊的话
+3. **操作点位**：仅引用输入支持的价格并注明依据；没有可靠点位时改用可核验的触发条件，禁止编造价格
 4. **检查清单可视化**：用 ✅⚠️❌ 明确显示每项检查结果
 5. **风险优先级**：舆情中的风险点要醒目标出
 
@@ -2670,7 +2688,7 @@ class GeminiAnalyzer:
 
 1. **核心结论先行**：一句话说清该买该卖
 2. **分持仓建议**：空仓者和持仓者给不同建议
-3. **精确狙击点**：必须给出具体价格，不说模糊的话
+3. **操作点位**：仅引用输入支持的价格并注明依据；没有可靠点位时改用可核验的触发条件，禁止编造价格
 4. **检查清单可视化**：用 ✅⚠️❌ 明确显示每项检查结果
 5. **风险优先级**：舆情中的风险点要醒目标出
 
@@ -2806,7 +2824,7 @@ Output strictly in the following JSON format. This is a complete Decision Dashbo
 
 1. **Conclusion first**: say clearly in one sentence whether to buy or sell
 2. **Position-specific advice**: give different advice to those without a position and to holders
-3. **Precise sniper levels**: always give concrete prices, never vague wording
+3. **Price levels**: cite only levels supported by the input; use observable conditions instead of inventing prices
 4. **Visual checklist**: use ✅⚠️❌ to show the result of each check
 5. **Risk priority**: highlight risk points from the news clearly
 
@@ -5579,9 +5597,10 @@ If the stock name shown above is "Stock {code}" or incorrect, **state the correc
 
 ### Decision Dashboard requirements:
 - **Stock name**: must output the correct company name (e.g. "Apple" rather than "Stock AAPL")
-- **Core conclusion**: say clearly in one sentence whether to buy, sell or wait
-- **Position-specific advice**: what to do without a position vs. what to do as a holder
-- **Concrete sniper levels**: buy price, stop-loss price, target price (to two decimals)
+- **Core conclusion**: `one_sentence` leads with the action and a decisive instrument-specific fact or trigger. Explain the strongest counterargument in `buy_reason` and why it does not prevail.
+- **Position-specific advice**: `no_position` states the current action and an observable entry or reassessment trigger. `has_position` gives the current action, what invalidates it and the response. Specify when to confirm and `next_check_time` in market time.
+- **Evidence**: use company-specific drivers for stocks and index exposure, constituents or liquidity for ETFs. Use only input facts, preserve currency and precision, distinguish completed bars from live quotes. Never invent prices, allocations or odds. If price evidence is weak, give an observable review condition instead.
+- **Consistency**: align `action`, `operation_advice`, `one_sentence`, `position_advice`, `phase_decision` and `position_strategy`. Separate conditional plans from current actions. A watch or reduce call must not instruct immediate entry.
 - **Checklist**: mark each item with ✅/⚠️/❌
 - **News time compliance**: `latest_news`, `risk_alerts` and `positive_catalysts` must not contain information older than the last {news_window_days} days or with an unknown date
 - **Earnings outlook time compliance**: `earnings_outlook` is exempt from the {news_window_days}-day rule and may cite any dated earnings item (previews, alerts, flash reports, commentary) from the 180-day earnings section; when such items exist it must summarize them and must not output "data unavailable" merely because forward guidance is absent
@@ -5593,9 +5612,11 @@ Output the complete Decision Dashboard in JSON format."""
 
 ### 决策仪表盘要求：
 - **股票名称**：必须输出正确的中文全称（如"贵州茅台"而非"股票600519"）
-- **核心结论**：一句话说清该买/该卖/该等
-- **持仓分类建议**：空仓者怎么做 vs 持仓者怎么做
-- **具体狙击点位**：买入价、止损价、目标价（精确到分）
+- **一句话决策**：`one_sentence` 先说现在怎么做，再给本标的最关键的一条事实或改变判断的条件。观望要说清等什么，不能只写“等确认”。`buy_reason` 用最有力的反向证据检验结论，说明为何仍选此动作。
+- **空仓者**：`no_position` 写当前动作、一个可验证的入场或重评条件及触发后怎么办。明确是盘中、收盘还是公告确认，不把碰到某价当成自动买入。
+- **持仓者**：`has_position` 写当前动作、什么情况使判断失效、届时如何应对。区分预警与执行；`next_check_time` 按所属市场给下一次复核时点，不假设持仓成本、可用资金或仓位比例。
+- **针对标的**：个股优先解释本公司经营、行业变化或特有量价结构；指数ETF看指数、成分股或流动性，短线条件与长期定投分开。只用输入中有依据的事实，历史收盘不当实时价；点位注明依据、保留报价币种和有效精度，无可靠价位改用可观察条件，不编价格、概率或金额。
+- **交叉核对**：`action`、`operation_advice`、`one_sentence`、`position_advice`、`phase_decision` 与 `position_strategy` 必须一致。把当前动作与条件预案分开；观望或减仓时不得同时要求立即建仓，候选买点必须写明尚待满足的条件。
 - **检查清单**：每项用 ✅/⚠️/❌ 标记
 - **消息面时间合规**：`latest_news`、`risk_alerts`、`positive_catalysts` 不得包含超出近{news_window_days}日或时间未知的信息
 - **业绩预期时间合规**：`earnings_outlook` 不受近{news_window_days}日限制，可引用近180日业绩栏目中任意带日期的业绩条目（业绩预告、业绩快报、财报前瞻、业绩解读）；只要有带日期的条目就必须总结，不得仅因缺少前瞻指引就输出"数据缺失，无法判断"
