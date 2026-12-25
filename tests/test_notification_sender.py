@@ -969,29 +969,94 @@ class TestEmailSender(unittest.TestCase):
     """Unit tests for EmailSender (config and receiver logic; send path covered via service)."""
 
     @mock.patch("smtplib.SMTP_SSL")
-    def test_dashboard_email_links_match_stock_and_have_search_fallback(self, smtp):
+    def test_dashboard_email_puts_conditional_risk_first_and_matches_by_code(self, smtp):
         sender = EmailSender(_config(email_sender="a@qq.com", email_password="p"))
-        summary = ("## 📊 分析结果摘要\n\n⚪ **同名(000001)**: 观望 | 评分 50 | 震荡 — 等回踩\n"
-                   "🟠 **同名(000002)**: 减仓 | 评分 39 | 看空 | 价位：跌破6.46元复核风险\n\n---\n\n")
-        content = summary + "## 🟠 同名 (000002)\n\n正文二\n\n---\n\n## ⚪ 同名 (000001)\n\n正文一"
+        summary = ("> 共分析 **2** 只股票 | 🟢买入:0 🟡观望:1 🔴卖出:1\n\n"
+                   "## 📊 分析结果摘要\n\n⚪ **同名(000001)**: 观望 | 评分 50 | 震荡 — 等回踩\n"
+                   "🟠 **同名(000002)**: 减仓 | 评分 39 | 看空 | 价位：跌破6.46元复核风险 · 反弹看6.80元压力\n\n---\n\n")
+        details = ("## 🟠 同名 (000002)\n\n正文二\n"
+                   "| 🆕 **空仓者** | 暂不入场。 |\n"
+                   "| 💼 **持仓者** | 下一交易日复核：若反抽6.80元失败或有效跌破6.46元，分批减仓；若放量收复并站稳6.80元，则暂停减仓。 |\n"
+                   "**🐻 最强看空信号**: 收盘跌破前低，均线空头排列。\n\n---\n\n"
+                   "## ⚪ 同名 (000001)\n\n正文一\n**🐻 最强看空信号**: 成交量持续萎缩。")
+        content = summary + details
         self.assertTrue(sender.send_to_email(content))
         msg = smtp.return_value.send_message.call_args[0][0]
         plain, html = [part.get_payload(decode=True).decode('utf-8') for part in msg.get_payload()]
-        self.assertIn('**同名(000001)**: 震荡\n', plain)
-        self.assertNotIn('等回踩', html)
-        self.assertIn('跌破<strong>6.46</strong>元复核风险', html)
-        for n in ('01', '02'):
-            self.assertIn(f'详{n} ', plain)
-            self.assertNotIn('<a ', plain)
-            self.assertEqual(html.count(f'id="dsa-detail-{n}"'), 1)
-            self.assertIn(f'href="#dsa-detail-{n}"', html)
-            self.assertIn(f'href="#dsa-row-{n}"', html)
-            self.assertEqual(html.count(f'id="dsa-row-{n}"'), 1)
-        self.assertLess(html.index('id="dsa-detail-02"'), html.index('正文二'))
-        self.assertLess(html.index('正文二'), html.index('id="dsa-detail-01"'))
+        self.assertTrue(plain.endswith(details))
+        for head in (plain.split('---')[0], html.split('<hr')[0]):
+            self.assertIn('减仓预案 1', head)
+            self.assertNotIn('卖出:1', head)
+            self.assertLess(head.index('000002'), head.index('跌破前低'))
+            self.assertLess(head.index('跌破前低'), head.index('000001'))
+            self.assertLess(head.index('000001'), head.index('成交量持续萎缩'))
+            for word in ('持仓准备减仓', '空仓不买', '怎么做', '反抽', '失败或有效跌破', '分批减仓', '放量收复并站稳', '暂停减仓'):
+                self.assertIn(word, head)
+            self.assertNotRegex(head, '等回踩|href=|点股票名|返回摘要|评分')
+        self.assertNotIn('返回摘要', html)
         self.assertTrue(sender.send_to_email(summary))
         msg = smtp.return_value.send_message.call_args[0][0]
         self.assertNotIn('href="#dsa-', msg.get_payload()[1].get_payload(decode=True).decode('utf-8'))
+
+    def test_watch_email_uses_only_matching_conditions_and_sourced_evidence(self):
+        from src.notification_sender.email_sender import _dashboard_email_bodies
+        report = ("## 📊 分析结果摘要\n\n⚪ **示例(600000)**: 观望 | 评分 58 | 看多 | 价位："
+                  "回踩1525.00元看企稳 · 站上1539.75元再评估\n\n---\n\n## ⚪ 示例 (600000)\n\n"
+                  "| 🆕 **空仓者** | 观察1525.00元附近的五日均线支撑；若缩量回踩后收盘重新站稳五日均线，且资金未转弱，可试买。"
+                  "另一种入场条件是放量突破1539.75元并收盘站稳，不以盘中瞬间突破作为买入依据。 |\n"
+                  "**📢 最新动态**: 12月25日公司公告：订单同比增长20%。\n"
+                  "**💭 舆情情绪**: 市场传闻将收购同行。\n"
+                  "**均线排列**: 收盘价位于三条均线上方。 | 多头排列: ✅ 是\n"
+                  "**成交量**: 量比 0.68 (缩量) | 换手率 0.17%")
+        plain, html = _dashboard_email_bodies(report)
+        head = plain.split('---')[0]
+        for word in ('观望 · 偏多', '看什么', '1,525.00元', '缩量回踩', '1,539.75元', '放量突破', '收盘站稳',
+                     '为什么', '公司公告', '订单同比增长20%', '量比', '0.68'):
+            self.assertIn(word, head)
+        self.assertNotRegex(head, '传闻|再评估|试买|触价')
+        self.assertIn('<strong>1,525.00元</strong>', html)
+        other = report.replace('放量突破1539.75元', '放量突破1550.00元').replace('12月25日公司公告：', '未经核实的传闻：')
+        self.assertNotRegex(_dashboard_email_bodies(other)[0].split('---')[0], '放量突破|1550|订单')
+
+    def test_no_price_email_does_not_leak_orders_or_unverified_news_from_reasons(self):
+        from src.notification_sender.email_sender import _dashboard_email_bodies
+        report = ("## 📊 分析结果摘要\n\n⚪ **样例(QQQ)**: 观望 | 评分 50 | 震荡 — 跌破600美元减仓\n\n---\n\n"
+                  "## ⚪ 样例 (QQQ)\n\n**📊 业绩预期**: 数据缺失，无法判断\n"
+                  "**📢 最新动态**: 2026-12-25 未检索到可核验的减持公告。\n"
+                  "**🐻 最强看空信号**: 跌破600美元减仓。\n**成交量**: 量比 0.73 (缩量) | 换手率 0.17%")
+        plain, html = _dashboard_email_bodies(report)
+        for head in (plain.split('---')[0], html.split('<hr')[0]):
+            self.assertIn('震荡', head)
+            self.assertIn('缩量', head)
+            self.assertNotRegex(head, '美元|减仓|观望|减持|缺失|看什么|怎么做')
+
+    def test_email_summary_preserves_disclosures_and_does_not_borrow_prices(self):
+        from src.notification_sender.email_sender import _dashboard_email_bodies
+        body = ('## 📊 分析结果摘要\n\n⚪ **甲(ABC)**: 观望 | 评分 53 | 震荡 | 价位：回踩6.40美元看企稳 · 站上7.00美元再评估\n'
+                '*📋 数据来源：甲行情*\n⚪ **乙(DEF)**: 减仓 | 评分 40 | 看空 | 价位：跌破8.80元复核风险\n'
+                '乙的来源\n\n---\n\n## ⚪ 甲 (ABC)\n| 🆕 **空仓者** | 放量突破17.00美元或7.00港元再评估。 |\n'
+                '**📢 最新动态**: 2026-12-25 新闻搜索结果未包含符合时间要求的公告。\n'
+                '**🐻 最强看空信号**: 反弹未获成交量确认。\n\n---\n\n## ⚪ 乙 (DEF)\n'
+                '| 💼 **持仓者** | 若跌破9.90元，分批减仓。 |\n**🐻 最强看空信号**: 收盘跌破前低。')
+        plain, html = _dashboard_email_bodies(body)
+        for head in (plain.split('---')[0], html.split('<hr')[0]):
+            self.assertLess(head.index('乙的来源'), head.index('甲行情'))
+            self.assertLess(head.index('跌破前低'), head.index('ABC'))
+            for level in ('6.40美元', '7.00美元', '8.80元'):
+                self.assertIn(level, head)
+            self.assertNotRegex(head, '放量突破|港元|9.90|未包含|空仓不买|17.00')
+
+    def test_closed_market_keeps_reason_without_turning_distance_into_quote(self):
+        from src.notification_sender.email_sender import _dashboard_email_bodies
+        report = ('## 📊 分析结果摘要\n\n⚪ **基金(QQQ)**: 观望 | 评分 56 | 震荡 | 价位：'
+                  '回踩676.40美元看企稳 · 站上681.60美元再评估\n\n---\n\n## ⚪ 基金 (QQQ)\n'
+                  '| 非交易日观察 | 无盘中动作 | 下次开市 |\n'
+                  '| 🆕 **空仓者** | 复市后，若常规交易时段放量收于681.60美元上方，再评估。 |\n'
+                  '**🐻 最强看空信号**: 参考价距20日通道上沿仅0.76美元，但缩量上涨，尚未确认突破。')
+        head = _dashboard_email_bodies(report)[0].split('---')[0]
+        self.assertIn('复市后', head)
+        self.assertIn('缩量上涨，尚未确认突破', head)
+        self.assertNotRegex(head, '0.76美元|再评估|实时')
 
     def test_send_returns_false_when_not_configured(self):
         cfg = _config()

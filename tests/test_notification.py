@@ -1153,14 +1153,15 @@ class TestNotificationServiceReportGeneration(unittest.TestCase):
                 report = NotificationService().generate_aggregate_report(results, "simple")
                 plain, html = _dashboard_email_bodies(report)
                 summary = plain.split("\n---", 1)[0]
-                self.assertEqual(html.count('href="#dsa-detail-'), len(results))
-                self.assertRegex(summary, r"QQQ.*观望.*676\.40美元.*683\.47美元")
-                self.assertRegex(summary, r"159928.*0\.720元.*0\.740元")
-                self.assertRegex(summary, r"600258.*15\.18元")
+                self.assertNotIn('href="#dsa-', html)
+                self.assertNotIn('再评估', summary)
+                self.assertRegex(summary, r"QQQ.*观望.*\n看什么：.*676\.40美元.*683\.47美元")
+                self.assertRegex(summary, r"159928.*\n看什么：.*0\.720元.*0\.740元")
+                self.assertRegex(summary, r"600258.*\n看什么：.*15\.18元")
                 self.assertNotIn("14.088", summary)
                 for code in ("NVDA", "AAPL"):
                     row = next(line for line in summary.splitlines() if code in line)
-                    self.assertEqual(row.split("**: ")[1], "震荡")
+                    self.assertEqual(row.split("｜")[1], "震荡")
                 self.assertNotIn("等收盘站回前高", summary)
                 self.assertIn("等收盘站回前高", report.split("\n---", 1)[1])
 
@@ -1219,7 +1220,9 @@ class TestNotificationServiceReportGeneration(unittest.TestCase):
                 result.dashboard['data_perspective']['price_position'] = {'current_price': 6.51, 'support_level': price}
                 plain, _ = _dashboard_email_bodies(service.generate_dashboard_report([result]))
                 summary = plain.split("\n---", 1)[0]
-                self.assertIn("**: 看空\n", summary)
+                self.assertIn("｜偏空\n", summary)
+                self.assertIn('新希望（000876）｜偏空', summary)
+                self.assertNotIn('跌破6.46元', summary)
 
     @mock.patch("src.notification.get_config")
     def test_generate_dashboard_report_shows_model_by_default(self, mock_get_config: mock.MagicMock):
