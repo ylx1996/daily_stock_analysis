@@ -1129,6 +1129,99 @@ class TestNotificationServiceReportGeneration(unittest.TestCase):
                 self.assertEqual(next(line for line in summary.splitlines() if "QQQ" in line).count("观望"), 1)
 
     @mock.patch("src.notification.get_config")
+    def test_dashboard_summary_uses_local_levels_or_trend_only(self, mock_get_config):
+        from src.notification_sender.email_sender import _dashboard_email_bodies
+
+        results = [
+            AnalysisResult(
+                code=code, name=code, sentiment_score=50, trend_prediction="震荡",
+                operation_advice="观望", analysis_summary="长篇分析不应在摘要里展开",
+                dashboard={"core_conclusion": {"one_sentence": "等收盘站回前高"},
+                           "data_perspective": {"price_position": position}},
+            )
+            for code, position in [
+                ("QQQ", {"current_price": 680.84, "support_level": 676.4, "resistance_level": 683.47}),
+                ("159928", {"current_price": 0.731, "support_level": 0.72, "resistance_level": 0.74}),
+                ("600258", {"current_price": 13.97, "support_level": 14.088, "resistance_level": 15.18}),
+                ("NVDA", {"current_price": 150, "support_level": "MA5下方3%", "resistance_level": "2026-12-25"}),
+                ("AAPL", {}),
+            ]
+        ]
+        for enabled in (False, True):
+            with self.subTest(renderer=enabled):
+                mock_get_config.return_value = _make_config(report_renderer_enabled=enabled)
+                report = NotificationService().generate_aggregate_report(results, "simple")
+                plain, html = _dashboard_email_bodies(report)
+                summary = plain.split("\n---", 1)[0]
+                self.assertEqual(html.count('href="#dsa-detail-'), len(results))
+                self.assertRegex(summary, r"QQQ.*观望.*676\.40美元.*683\.47美元")
+                self.assertRegex(summary, r"159928.*0\.720元.*0\.740元")
+                self.assertRegex(summary, r"600258.*15\.18元")
+                self.assertNotIn("14.088", summary)
+                for code in ("NVDA", "AAPL"):
+                    row = next(line for line in summary.splitlines() if code in line)
+                    self.assertEqual(row.split("**: ")[1], "震荡")
+                self.assertNotIn("等收盘站回前高", summary)
+                self.assertIn("等收盘站回前高", report.split("\n---", 1)[1])
+
+    @mock.patch("src.notification.get_config")
+    def test_dashboard_watch_uses_only_corroborated_entry_levels(self, mock_get_config):
+        mock_get_config.return_value = _make_config()
+        result = AnalysisResult(
+            code="300498", name="温氏股份", sentiment_score=54, trend_prediction="震荡",
+            operation_advice="观望", action="watch", dashboard={
+                "core_conclusion": {"position_advice": {"no_position":
+                    "等待30分钟，回踩17.08元企稳或收盘站上17.12元再评估，不追到19.90元。"}},
+                "data_perspective": {"price_position": {
+                    "current_price": 17.11, "ma5": 17.078, "ma10": 17.115,
+                    "support_level": 17.0, "resistance_level": 17.58,
+                }},
+            },
+        )
+        summary = NotificationService().generate_dashboard_report([result]).split("\n---", 1)[0]
+        self.assertRegex(summary, r'回踩17\.08元.*站上17\.12元')
+        self.assertNotIn('19.90', summary)
+
+    @mock.patch("src.notification.get_config")
+    def test_dashboard_buy_levels_must_be_ordered(self, mock_get_config):
+        mock_get_config.return_value = _make_config()
+        points = {"ideal_buy": "10.20元", "stop_loss": "9.80元", "take_profit": 11}
+        result = AnalysisResult(
+            code="000001", name="平安银行", sentiment_score=77, trend_prediction="看多",
+            operation_advice="买入", action="buy", current_price=10.4,
+            dashboard={"battle_plan": {"sniper_points": points}},
+        )
+        service = NotificationService()
+        summary = service.generate_dashboard_report([result]).split("\n---", 1)[0]
+        self.assertRegex(summary, r'候选买点10\.20元.*止损参考9\.80元')
+        points['stop_loss'] = '10.30元'
+        self.assertNotIn('候选买点', service.generate_dashboard_report([result]).split("\n---", 1)[0])
+
+    @mock.patch("src.notification.get_config")
+    def test_dashboard_summary_defensive_and_invalid_prices(self, mock_get_config):
+        from src.notification_sender.email_sender import _dashboard_email_bodies
+
+        mock_get_config.return_value = _make_config()
+        result = AnalysisResult(
+            code="000876", name="新希望", sentiment_score=39, trend_prediction="看空",
+            operation_advice="减仓", action="reduce", dashboard={
+                "data_perspective": {"price_position": {"current_price": 6.51, "support_level": 6.46,
+                                                        "resistance_level": 6.61}},
+                "battle_plan": {"sniper_points": {"ideal_buy": "6.60元", "stop_loss": "-3%"}},
+            },
+        )
+        service = NotificationService()
+        summary = service.generate_dashboard_report([result]).split("\n---", 1)[0]
+        self.assertRegex(summary, r"减仓.*跌破6\.46元.*6\.61元")
+        self.assertNotIn("6.60", summary)
+        for price in (True, -3, 0, float('inf'), float('nan'), '20日均线', '6.2-6.5'):
+            with self.subTest(price=price):
+                result.dashboard['data_perspective']['price_position'] = {'current_price': 6.51, 'support_level': price}
+                plain, _ = _dashboard_email_bodies(service.generate_dashboard_report([result]))
+                summary = plain.split("\n---", 1)[0]
+                self.assertIn("**: 看空\n", summary)
+
+    @mock.patch("src.notification.get_config")
     def test_generate_dashboard_report_shows_model_by_default(self, mock_get_config: mock.MagicMock):
         mock_get_config.return_value = _make_config(report_renderer_enabled=False)
         service = NotificationService()

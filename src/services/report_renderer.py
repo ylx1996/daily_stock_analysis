@@ -11,11 +11,14 @@ Any expensive data preparation should be injected by the caller via extra_contex
 
 import logging
 import re
+from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from data_provider.base import _is_etf_code
 from src.analyzer import AnalysisResult
 from src.config import get_config
+from src.market_context import detect_market
 from src.market_phase_summary import format_public_market_status_line, format_public_phase_pack_excerpt
 from src.report_language import (
     get_localized_stock_name,
@@ -76,8 +79,105 @@ def _single_line(val: Any, default: str = "") -> str:
     return text if text else default
 
 
-def dashboard_summary_hint(result: AnalysisResult, signal_text: str) -> str:
+def _dashboard_price_hint(result: AnalysisResult, action: str) -> str:
+    """Use only positive levels from this instrument; prose alone never establishes a price."""
+    dash = result.dashboard if isinstance(result.dashboard, dict) else {}
+    data = dash.get('data_perspective') or {}
+    if not isinstance(data, dict):
+        return ''
+    position = data.get('price_position') or {}
+    sanity = data.get('price_sanity') or {}
+    if not isinstance(position, dict) or not isinstance(sanity, dict) or sanity.get('inverted'):
+        return ''
+    snapshot = result.market_snapshot if isinstance(result.market_snapshot, dict) else {}
+    market = detect_market(result.code)
+    currency = snapshot.get('currency') or snapshot.get('quote_currency') or {
+        'cn': 'CNY', 'us': 'USD', 'hk': 'HKD', 'jp': 'JPY', 'kr': 'KRW', 'tw': 'TWD', 'au': 'AUD',
+    }.get(market)
+    unit = {'CNY': '元', 'USD': '美元', 'HKD': '港元', 'JPY': '日元', 'KRW': '韩元',
+            'TWD': '新台币', 'AUD': '澳元'}.get(str(currency).upper())
+    if not unit:
+        return ''
+
+    precision = 3 if _is_etf_code(result.code) else 2
+
+    def price(value: Any) -> Optional[Decimal]:
+        text = str(value).strip().removesuffix(unit).strip()
+        if re.fullmatch(r'[0-9]{1,12}(?:\.[0-9]{1,8})?', text):
+            number = Decimal(text)
+            if number > 0:
+                return number
+        return None
+
+    def show(number: Decimal) -> str:
+        digits = max(precision, -number.normalize().as_tuple().exponent)
+        return f'{number:.{digits}f}{unit}'
+
+    reference = (price(result.current_price) or price(snapshot.get('current_price'))
+                 or price(position.get('current_price')) or price(snapshot.get('close')))
+    if not reference:
+        return ''
+    support = price(position.get('support_level'))
+    resistance = price(position.get('resistance_level'))
+    if support and support >= reference:
+        support = None
+    if resistance and resistance <= reference:
+        resistance = None
+
+    plan = dash.get('battle_plan')
+    points = plan.get('sniper_points') if isinstance(plan, dict) else None
+    points = points if isinstance(points, dict) else {}
+    stop = price(points.get('stop_loss'))
+    entry = price(points.get('ideal_buy'))
+    target = price(points.get('take_profit'))
+    parts = []
+    if action in {'buy', 'add'} and entry:
+        if (stop and stop >= min(entry, reference)) or (target and target <= max(entry, reference)):
+            return ''
+        parts.append(f'候选买点{show(entry)}，等确认')
+        if stop:
+            parts.append(f'止损参考{show(stop)}')
+        elif target:
+            parts.append(f'目标参考{show(target)}')
+    elif action in {'hold', 'reduce', 'sell', 'avoid', 'alert'}:
+        if stop and stop < reference:
+            parts.append(f'止损参考{show(stop)}')
+        elif support:
+            parts.append(f'跌破{show(support)}复核风险')
+        if resistance:
+            parts.append(f'反弹看{show(resistance)}压力')
+    else:
+        # Prefer the entry plan's explicit observations when the quoted value agrees
+        # with a moving average at the displayed precision. Ignore other numbers.
+        core = dash.get('core_conclusion')
+        advice = core.get('position_advice') if isinstance(core, dict) else None
+        text = str(advice.get('no_position') or '') if isinstance(advice, dict) else ''
+        averages = [price(position.get(k)) for k in ('ma5', 'ma10', 'ma20')]
+        pattern = rf'(回踩|观察|站上|站稳|收复|突破)\s*([0-9]{{1,12}}(?:\.[0-9]{{1,8}})?){unit}'
+        for verb, raw in re.findall(pattern, text):
+            level = Decimal(raw)
+            scale = max(precision, -level.as_tuple().exponent)
+            tick = Decimal(1).scaleb(-scale)
+            if level <= 0 or not any(ma and ma.quantize(tick, rounding=ROUND_HALF_UP) == level for ma in averages):
+                continue
+            if level < reference and verb in {'回踩', '观察'}:
+                support = level
+            elif level > reference and verb in {'站上', '站稳', '收复', '突破'}:
+                resistance = level
+        if support:
+            parts.append(f'回踩{show(support)}看企稳')
+        if resistance:
+            parts.append(f'站上{show(resistance)}再评估')
+    return ' · '.join(parts)
+
+
+def dashboard_summary_hint(result: AnalysisResult, signal_text: str, language: str = 'zh') -> str:
     """Keep the decision intact: truncating a condition can turn it into an order."""
+    if language == 'zh':
+        action = display_action_fields_for_result(result, report_language=language)['action']
+        hint = _dashboard_price_hint(result, action)
+        if hint:
+            return f' | 价位：{hint}'
     dashboard = getattr(result, "dashboard", None)
     core = dashboard.get("core_conclusion") if isinstance(dashboard, dict) else None
     sentence = core.get("one_sentence") if isinstance(core, dict) else None
@@ -209,7 +309,7 @@ def render(
             "result": r,
             "empty_news_disclosure": empty_news_disclosure(r, report_language),
             "signal_text": display_advice,
-            "summary_hint": dashboard_summary_hint(r, display_advice),
+            "summary_hint": dashboard_summary_hint(r, display_advice, report_language) if platform == 'markdown' else '',
             "signal_emoji": se,
             "stock_name": _escape_md(rn),
             "localized_operation_advice": display_advice,

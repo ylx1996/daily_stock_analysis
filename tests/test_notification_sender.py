@@ -968,6 +968,31 @@ class TestFeishuSender(unittest.TestCase):
 class TestEmailSender(unittest.TestCase):
     """Unit tests for EmailSender (config and receiver logic; send path covered via service)."""
 
+    @mock.patch("smtplib.SMTP_SSL")
+    def test_dashboard_email_links_match_stock_and_have_search_fallback(self, smtp):
+        sender = EmailSender(_config(email_sender="a@qq.com", email_password="p"))
+        summary = ("## 📊 分析结果摘要\n\n⚪ **同名(000001)**: 观望 | 评分 50 | 震荡 — 等回踩\n"
+                   "🟠 **同名(000002)**: 减仓 | 评分 39 | 看空 | 价位：跌破6.46元复核风险\n\n---\n\n")
+        content = summary + "## 🟠 同名 (000002)\n\n正文二\n\n---\n\n## ⚪ 同名 (000001)\n\n正文一"
+        self.assertTrue(sender.send_to_email(content))
+        msg = smtp.return_value.send_message.call_args[0][0]
+        plain, html = [part.get_payload(decode=True).decode('utf-8') for part in msg.get_payload()]
+        self.assertIn('**同名(000001)**: 震荡\n', plain)
+        self.assertNotIn('等回踩', html)
+        self.assertIn('跌破<strong>6.46</strong>元复核风险', html)
+        for n in ('01', '02'):
+            self.assertIn(f'详{n} ', plain)
+            self.assertNotIn('<a ', plain)
+            self.assertEqual(html.count(f'id="dsa-detail-{n}"'), 1)
+            self.assertIn(f'href="#dsa-detail-{n}"', html)
+            self.assertIn(f'href="#dsa-row-{n}"', html)
+            self.assertEqual(html.count(f'id="dsa-row-{n}"'), 1)
+        self.assertLess(html.index('id="dsa-detail-02"'), html.index('正文二'))
+        self.assertLess(html.index('正文二'), html.index('id="dsa-detail-01"'))
+        self.assertTrue(sender.send_to_email(summary))
+        msg = smtp.return_value.send_message.call_args[0][0]
+        self.assertNotIn('href="#dsa-', msg.get_payload()[1].get_payload(decode=True).decode('utf-8'))
+
     def test_send_returns_false_when_not_configured(self):
         cfg = _config()
         sender = EmailSender(cfg)

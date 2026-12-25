@@ -6,6 +6,9 @@ Email 发送提醒服务
 1. 通过 SMTP 发送 Email 消息
 """
 import logging
+import re
+from collections import defaultdict, deque
+from html import escape
 from typing import Optional, List
 from datetime import datetime
 from email.mime.text import MIMEText
@@ -21,6 +24,64 @@ from src.formatters import markdown_to_html_document, strip_hidden_markdown_meta
 
 
 logger = logging.getLogger(__name__)
+
+
+def _dashboard_email_bodies(content: str) -> tuple[str, str]:
+    """Pair dashboard rows with their own detail headings before converting to HTML."""
+    heading = '## 📊 分析结果摘要'
+    lines = content.splitlines()
+    if heading not in lines:
+        return content, markdown_to_html_document(content)
+    start = lines.index(heading)
+    end = next((i for i in range(start + 1, len(lines)) if lines[i].strip() == '---'), len(lines))
+    sections = defaultdict(deque)
+    for i in range(end + 1, len(lines)):
+        match = re.fullmatch(r'## (\S+) (.+) \(([^()]+)\)', lines[i])
+        if match:
+            sections[match.group(2), match.group(3)].append(i)
+
+    plain, linked = lines.copy(), lines.copy()
+    pairs = []
+    for i in range(start + 1, end):
+        row = re.fullmatch(r'(\S+) \*\*(.+)\(([^()]+)\)\*\*: ([^|]+) \| 评分 \d+ \| (.*)', lines[i])
+        if not row:
+            continue
+        icon, name, code, action, tail = row.groups()
+        trend, _, prices = tail.partition(' — ')[0].partition(' | 价位：')
+        if not trend or trend in ('N/A', '数据缺失，无法判断') or re.search(r'\d', trend):
+            trend = '趋势待确认'
+        decision = f'{icon} {action} · {trend}' if prices else trend
+        text = f'**{name}({code})**: {decision}' + (f' — {prices}' if prices else '')
+        plain[i] = linked[i] = text
+        targets = sections.get((name, code))
+        if not targets:
+            continue
+        detail = targets.popleft()
+        number = f'{len(pairs) + 1:02d}'
+        pairs.append((detail, number))
+        row_id, target_id = f'dsa-row-{number}', f'dsa-detail-{number}'
+        plain[i] = f'{number} {text}'
+        plain[detail] = f'## 详{number} {lines[detail][3:]}'
+        price_line = re.sub(r'[0-9]+(?:\.[0-9]+)?', r'<strong>\g<0></strong>', escape(prices))
+        linked[i] = (
+            f'<a id="{row_id}" name="{row_id}" href="#{target_id}" '
+            f'style="color:#155a98;font-weight:bold;text-decoration:underline">{number} {escape(name)}({escape(code)})</a> '
+            f'<span style="white-space:nowrap">{escape(decision)}</span>'
+            + (f'<br>{price_line}' if prices else '') + '\n'
+        )
+        linked[detail] = (
+            f'## <a id="{target_id}" name="{target_id}">详{number}</a> {lines[detail][3:]}'
+            f'　<a href="#{row_id}" style="font-size:14px;white-space:nowrap">↑ 返回摘要</a>'
+        )
+    if pairs:
+        linked[start] += '\n\n点股票名看详情，或在正文搜索「详」加两位编号。'
+        plain[start] += '\n\n在正文搜索「详」加两位编号查看对应详情。'
+    # Keep a way back after reading a long section as well as next to its heading.
+    for detail, number in pairs:
+        boundary = next((i for i in range(detail + 1, len(lines))
+                         if lines[i].strip() == '---' or lines[i].startswith('## ')), len(lines))
+        linked[boundary - 1] += f'\n\n[↑ 返回摘要 {number}](#dsa-row-{number})\n'
+    return '\n'.join(plain), markdown_to_html_document('\n'.join(linked))
 
 
 # SMTP 服务器配置（自动识别）
@@ -168,7 +229,7 @@ class EmailSender:
             sanitized_content = strip_hidden_markdown_metadata(content).strip()
             
             # 将 Markdown 转换为简单 HTML
-            html_content = markdown_to_html_document(sanitized_content)
+            plain_content, html_content = _dashboard_email_bodies(sanitized_content)
             
             # 构建邮件
             msg = MIMEMultipart('alternative')
@@ -177,7 +238,7 @@ class EmailSender:
             msg['To'] = ', '.join(receivers)
             
             # 添加纯文本和 HTML 两个版本
-            text_part = MIMEText(sanitized_content, 'plain', 'utf-8')
+            text_part = MIMEText(plain_content, 'plain', 'utf-8')
             html_part = MIMEText(html_content, 'html', 'utf-8')
             msg.attach(text_part)
             msg.attach(html_part)

@@ -1404,7 +1404,7 @@ class NotificationService(
                     f"{signal_text} | "
                     f"{labels['score_label']} {r.sentiment_score} | "
                     f"{localize_trend_prediction(r.trend_prediction, report_language)}"
-                    f"{dashboard_summary_hint(r, signal_text)}"
+                    f"{dashboard_summary_hint(r, signal_text, report_language)}"
                 )
                 if self._report_summary_only:
                     news_disclosure = self._empty_news_disclosure(r, report_language)
