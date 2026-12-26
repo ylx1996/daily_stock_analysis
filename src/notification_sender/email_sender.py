@@ -19,6 +19,7 @@ from data_provider.base import normalize_stock_code
 from src.config import Config
 from src.formatters import strip_hidden_markdown_metadata
 from src.notification_sender.dashboard_email import dashboard_email_bodies as _dashboard_email_bodies
+from src.services.digest_edition import BJ, Edition
 
 
 logger = logging.getLogger(__name__)
@@ -65,6 +66,7 @@ class EmailSender:
             'receivers': config.email_receivers or ([config.email_sender] if config.email_sender else []),
         }
         self._stock_email_groups = getattr(config, 'stock_email_groups', None) or []
+        self._email_sectors = getattr(config, 'email_sectors', '')
         
     def _is_email_configured(self) -> bool:
         """检查邮件配置是否完整（只需邮箱和授权码）"""
@@ -169,7 +171,17 @@ class EmailSender:
             sanitized_content = strip_hidden_markdown_metadata(content).strip()
             
             # 将 Markdown 转换为简单 HTML
-            plain_content, html_content = _dashboard_email_bodies(sanitized_content)
+            edition = None
+            try:
+                if self._email_sectors and not self._stock_email_groups and '## 📊 分析结果摘要\n' in sanitized_content:
+                    edition = Edition.current()
+                plain_content, html_content = _dashboard_email_bodies(sanitized_content, self._email_sectors, edition)
+            except Exception:
+                logger.exception('Edition unavailable; falling back to the score and sector digest')
+                edition = None
+                plain_content, html_content = _dashboard_email_bodies(sanitized_content, self._email_sectors)
+            if edition and edition.items and subject.startswith('📈 股票智能分析报告 - '):
+                subject = edition.title
             
             # 构建邮件
             msg = MIMEMultipart('alternative')
@@ -209,7 +221,13 @@ class EmailSender:
                 server.starttls()
             
             server.login(sender, password)
-            server.send_message(msg)
+            refused = server.send_message(msg)
+            if edition and not refused:
+                try:
+                    edition.record(datetime.now(BJ))
+                except Exception:
+                    # Never retry a delivered message because archiving failed.
+                    logger.exception('SMTP accepted email but digest history could not be saved')
             
             logger.info(f"Email sent successfully to recipients: {receivers}")
             return True

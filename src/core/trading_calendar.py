@@ -17,6 +17,7 @@ import logging
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from enum import Enum
+from functools import lru_cache
 from typing import Any, Dict, List, Optional, Set, Tuple
 from zoneinfo import ZoneInfo
 
@@ -165,6 +166,29 @@ def get_market_for_stock(code: str) -> Optional[str]:
     return None
 
 
+@lru_cache(maxsize=1)
+def _shanghai_2027():
+    # 上证函〔2026〕4229号, 2026-12-23. exchange-calendars 4.13.4 stops in 2026.
+    # https://www.sse.com.cn/disclosure/announcement/general/c/c_20261223_10841920.shtml
+    from exchange_calendars.exchange_calendar_xshg import XSHGExchangeCalendar
+
+    class Shanghai2027(XSHGExchangeCalendar):
+        @classmethod
+        def precomputed_holidays(cls):
+            closures = ['01-01', '02-05', '02-08', '02-09', '02-10', '02-11', '02-12', '04-05',
+                        '05-03', '05-04', '05-05', '06-09', '09-15', '10-01', '10-04', '10-05', '10-06', '10-07']
+            return super().precomputed_holidays().union(pd.DatetimeIndex(['2027-' + d for d in closures]))
+
+    return Shanghai2027()
+
+
+def _exchange_calendar(ex):
+    cal = xcals.get_calendar(ex)
+    if ex == 'XSHG' and getattr(cal, 'last_session', None) == pd.Timestamp('2026-12-31'):
+        return _shanghai_2027()
+    return cal
+
+
 def is_market_open(market: str, check_date: date) -> bool:
     """
     Check if the given market is open on the given date.
@@ -184,7 +208,7 @@ def is_market_open(market: str, check_date: date) -> bool:
     if not ex:
         return True
     try:
-        cal = xcals.get_calendar(ex)
+        cal = _exchange_calendar(ex)
         session = datetime(check_date.year, check_date.month, check_date.day)
         return cal.is_session(session)
     except Exception as e:
@@ -200,7 +224,7 @@ def get_trading_dates(market: str, start_date: date, end_date: date) -> Optional
     if not _XCALS_AVAILABLE or market not in MARKET_EXCHANGE:
         return None
     try:
-        sessions = xcals.get_calendar(MARKET_EXCHANGE[market]).sessions_in_range(start_date, end_date)
+        sessions = _exchange_calendar(MARKET_EXCHANGE[market]).sessions_in_range(start_date, end_date)
         return sessions.tz_localize(None).normalize()
     except Exception as exc:
         logger.warning("trading_calendar.get_trading_dates unavailable: %s", exc)
@@ -221,7 +245,7 @@ def get_next_trading_date(market: str, check_date: date) -> Optional[date]:
     if not ex:
         return None
     try:
-        cal = xcals.get_calendar(ex)
+        cal = _exchange_calendar(ex)
         return cal.date_to_session(check_date + timedelta(days=1), direction="next").date()
     except Exception as e:
         logger.warning("trading_calendar.get_next_trading_date unavailable: %s", e)
@@ -279,7 +303,7 @@ def get_effective_trading_date(
         return fallback_date
 
     try:
-        cal = xcals.get_calendar(ex)
+        cal = _exchange_calendar(ex)
         local_date = market_now.date()
 
         if not cal.is_session(local_date):
@@ -336,7 +360,7 @@ def resolve_historical_daily_bar_date(
         return None
 
     try:
-        cal = xcals.get_calendar(MARKET_EXCHANGE[market])
+        cal = _exchange_calendar(MARKET_EXCHANGE[market])
         is_session = bool(cal.is_session(target_date))
 
         if normalized_phase in {
@@ -433,7 +457,7 @@ def infer_market_phase(
     local_date = market_now.date()
 
     try:
-        cal = xcals.get_calendar(ex)
+        cal = _exchange_calendar(ex)
         if not cal.is_session(local_date):
             return MarketPhase.NON_TRADING
 
@@ -512,7 +536,7 @@ def _session_open_close_for_today(
     if not ex or not tz_name or not _XCALS_AVAILABLE:
         return None, None
 
-    cal = xcals.get_calendar(ex)
+    cal = _exchange_calendar(ex)
     local_date = market_now.date()
     if not cal.is_session(local_date):
         return None, None

@@ -968,6 +968,65 @@ class TestFeishuSender(unittest.TestCase):
 class TestEmailSender(unittest.TestCase):
     """Unit tests for EmailSender (config and receiver logic; send path covered via service)."""
 
+    @mock.patch('smtplib.SMTP_SSL')
+    def test_email_sector_order_and_global_ranking_are_independent(self, smtp):
+        cfg = _config(email_sender='a@qq.com', email_password='p')
+        cfg.email_sectors = '建材:SH600585,600176;银行:000001,600016,601398;ETF:qqq;养殖:002714'
+        report = ('## 📊 分析结果摘要\n\n'
+                  '⚪ **海螺水泥(600585)**: 减仓 | 评分 30 | 看空 | 价位：跌破6.00元复核风险\n'
+                  '水泥来源\n'
+                  '⚪ **平安银行(000001)**: 观望 | 评分 60 | 震荡\n'
+                  '⚪ **民生银行(600016)**: 观望 | 评分 62 | 震荡\n'
+                  '⚪ **基金(QQQ)**: 观望 | 评分 80 | 看多\n'
+                  '⚪ **中国巨石(600176)**: 观望 | 评分 85 | 看多\n'
+                  '⚪ **工商银行(601398)**: 观望 | 评分 62 | 震荡\n'
+                  '⚪ **牧原股份(002714)**: 观望 | 评分 90 | 看多\n\n---\n\n正文照旧')
+        self.assertTrue(EmailSender(cfg).send_to_email(report))
+        msg = smtp.return_value.send_message.call_args.args[0]
+        plain, html = [p.get_payload(decode=True).decode() for p in msg.get_payload()]
+        self.assertTrue(plain.endswith('正文照旧'))
+        for head in (plain.split('---')[0], html.split('<hr')[0]):
+            self.assertIn('自选评分榜', head)
+            risk, rest = head.split('自选评分榜')
+            self.assertIn('持仓准备减仓', risk)
+            self.assertIn('6.00元', risk)
+            rank, groups = rest.split('板块对比')
+            self.assertLess(rank.index('牧原股份'), rank.index('中国巨石'))
+            self.assertLess(rank.index('中国巨石'), rank.index('QQQ'))
+            self.assertLess(rank.index('QQQ'), rank.index('民生银行'))
+            self.assertIn('民生银行、工商银行', rank)
+            self.assertLess(rank.index('平安银行'), rank.index('海螺水泥'))
+            self.assertIn('组内比较', groups)
+            overview, groups = groups.split('组内比较')
+            self.assertLess(overview.index('银行'), overview.index('建材'))
+            self.assertIn('中位数', overview)
+            self.assertIn('62分', overview)
+            self.assertIn('3 只均震荡', overview)
+            self.assertIn('相差 2 分', groups)
+            self.assertIn('57.5分', overview)
+            self.assertIn('1 只偏多', overview)
+            self.assertIn('1 只偏空', overview)
+            self.assertNotRegex(overview, '养殖|ETF|QQQ|牧原股份')
+            order = ['民生银行', '工商银行', '平安银行', '中国巨石', '海螺水泥', '水泥来源', '单股跟踪', '养殖', '牧原股份', 'ETF', 'QQQ']
+            self.assertEqual(sorted(order, key=groups.index), order)
+            self.assertEqual(groups.count('600585'), 1)
+            self.assertNotIn('href=', head)
+
+    @mock.patch('smtplib.SMTP_SSL')
+    def test_email_sector_membership_is_limited_to_actual_distinct_codes(self, smtp):
+        cfg = _config(email_sender='a@qq.com', email_password='p')
+        cfg.email_sectors = '银行:000001,600016;其他组:000001;无效;消费:159928,600519'
+        report = ('## 📊 分析结果摘要\n\n⚪ **甲(000001)**: 减仓 | 评分 0 | 看空 — 跌破6元减仓\n'
+                  '⚪ **甲(000001)**: 观望 | 评分 50 | 震荡\n⚪ **乙(600519)**: 观望 | 评分 55 | 震荡\n'
+                  '⚪ **丙(159928)**: 观望 | 评分 58 | 看多\n⚪ **未知(ABC)**: 观望 | 评分 100 | 看多\n')
+        self.assertTrue(EmailSender(cfg).send_to_email(report))
+        plain = smtp.return_value.send_message.call_args.args[0].get_payload()[0].get_payload(decode=True).decode()
+        self.assertIn('未分组', plain)
+        self.assertIn('ETF', plain)
+        self.assertIn('0分', plain)
+        self.assertEqual(plain.count('（000001）'), 2)
+        self.assertNotRegex(plain, '中位数|其他组|600016|减仓|跌破6元|观望')
+
     @mock.patch("smtplib.SMTP_SSL")
     def test_dashboard_email_puts_conditional_risk_first_and_matches_by_code(self, smtp):
         sender = EmailSender(_config(email_sender="a@qq.com", email_password="p"))

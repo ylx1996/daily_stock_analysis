@@ -95,6 +95,7 @@ daily_stock_analysis/
 | `EMAIL_PASSWORD` | 邮箱授权码（非登录密码） | 可选 |
 | `EMAIL_RECEIVERS` | 收件人邮箱（多个用逗号分隔，留空则发给自己） | 可选 |
 | `EMAIL_SENDER_NAME` | 发件人显示名称（默认：daily_stock_analysis股票分析助手） | 可选 |
+| `EMAIL_SECTORS` | 中文聚合邮件分组，例如 `银行:600000,600036;新能源:300750,002594;ETF:510300,QQQ`。可通过 `.env`、Docker 环境或 GitHub Actions 同名仓库变量传入。只改变摘要，不改变分析范围或收件人。留空沿用原版。 | 可选 |
 | `PUSHPLUS_TOKEN` | PushPlus Token（[获取地址](https://www.pushplus.plus)，国内推送服务） | 可选 |
 | `SERVERCHAN3_SENDKEY` | Server酱³ Sendkey（[获取地址](https://sc3.ft07.com/)，手机APP推送服务） | 可选 |
 | `ASTRBOT_URL` | AstrBot Webhook URL | 可选 |
@@ -1259,6 +1260,12 @@ FEISHU_WEBHOOK_URL=https://open.feishu.cn/open-apis/bot/v2/hook/your_hook_token
 5. (可选) 如需发送到 Topic，设置 `TELEGRAM_MESSAGE_THREAD_ID` (从 Topic 链接末尾获取)
 
 ### 邮件
+
+设置 `EMAIL_SECTORS` 后，中文决策仪表盘先列有价位的风险预案，再按本期原始评分降序列出全部标的，同分并列。多股板块按组内评分中位数降序展示，组内按个股评分降序。方向统计和首尾分差仅描述本期入选的自选股，不代表行业指数或跨期变化。单股板块和有重复代码的组单列，不做板块推断。A 股 ETF 自动单列，境外基金请放在 `ETF:` 中。代码若重复配置，以第一个组为准；未匹配标的仍在“未分组”展示。
+
+在 `main` 的 `stocks-only` 工作流中，配置该仓库变量后，北京时间 07–08 时和 18–20 时启动的任务自动设置 `DSA_EDITION`。中文汇总邮件早报侧重 A 股盘前计划及美股隔夜复盘，晚报侧重 A 股收盘核对及美股盘前计划，周六回顾本周、周日关注公告与下周日程。美股按当地交易日配对，A 股早报和美股晚报须在相应开盘之前被 SMTP 接受，才用于计划核对。日线仅验证可观察的价位、成交量倍数及明确的均线条件，不推算成交、收益或胜率。历史收盘表现与模型评分分开展示；基准仅在同日期可比时展示。
+
+滚动记录使用 `dsa-digest-v1` Actions artifact（保留 60 天，每次携带近 75 天记录），仅用于未分收件人组的中文汇总邮件。记录包含评分、原建议、观察价、日线与核对结果，不含收件人和凭证；可见范围同仓库 Actions 产物。同日同版重跑保留第一次成功记录。1、5、20 日评分变化使用交易所日历定位早报对早报、晚报对晚报的端点，只有板块成员完整且一致才比较。缺失或休市不补值。移除 `EMAIL_SECTORS` 可回退到原摘要。
 
 1. 开启邮箱的 SMTP 服务
 2. 获取授权码（非登录密码）

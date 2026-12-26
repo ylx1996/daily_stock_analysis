@@ -115,6 +115,7 @@ from src.market_context import detect_market, get_market_role, get_market_guidel
 from src.services.daily_market_context import format_daily_market_context_prompt_section
 from src.cross_asset_context_prompt import format_cross_asset_context_prompt_section
 from src.market_phase_prompt import format_market_phase_prompt_section
+from src.services.digest_edition import edition_prompt
 from src.market_structure_prompt import format_market_structure_prompt_section
 
 logger = logging.getLogger(__name__)
@@ -4942,6 +4943,8 @@ Output strictly in the following JSON format. This is a complete Decision Dashbo
 
 ---
 """
+        if report_language == 'zh':
+            prompt += edition_prompt(code)
         prompt += format_market_phase_prompt_section(
             context.get("market_phase_context"),
             report_language=report_language,

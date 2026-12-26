@@ -2,7 +2,7 @@ name: 每日股票分析
 
 on:
   # 定时触发已移除：GitHub 对本 fork 的 schedule 注册不可靠（陈旧/延迟/丢场次），
-  # 改由本机 Windows 计划任务每日 09:07 / 18:07 调 gh workflow run（含周末）。
+  # 改由本机 Windows 计划任务每日 07:45 / 18:07 调 gh workflow run（含周末）。
   # 保留手动触发：
   workflow_dispatch:
     inputs:
@@ -29,6 +29,9 @@ concurrency:
 jobs:
   analyze:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
     # 兼容误将 STOCK_LIST 配到同名 Environment variables 的场景；
     # 推荐位置仍是 Settings -> Secrets and variables -> Actions -> Repository variables。
     environment: STOCK_LIST
@@ -58,6 +61,20 @@ jobs:
         run: |
           mkdir -p data logs reports
       
+      - name: 恢复同版评分及原计划
+        id: digest
+        if: github.ref == 'refs/heads/main' && inputs.mode == 'stocks-only' && vars.EMAIL_SECTORS != ''
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          case "$(TZ=Asia/Shanghai date +%H)" in
+            07|08|18|19|20) echo 'enabled=true' >> "$GITHUB_OUTPUT" ;;
+            *) exit 0 ;;
+          esac
+          echo "DSA_EDITION=$(TZ=Asia/Shanghai date --iso-8601=seconds)" >> "$GITHUB_ENV"
+          python scripts/restore_digest.py
+
       - name: 执行股票分析
         env:
           # ==========================================
@@ -369,6 +386,7 @@ jobs:
           EMAIL_PASSWORD: ${{ secrets.EMAIL_PASSWORD }}
           EMAIL_RECEIVERS: ${{ vars.EMAIL_RECEIVERS || secrets.EMAIL_RECEIVERS }}
           EMAIL_SENDER_NAME: ${{ vars.EMAIL_SENDER_NAME || secrets.EMAIL_SENDER_NAME || 'daily_stock_analysis股票分析助手' }}
+          EMAIL_SECTORS: ${{ vars.EMAIL_SECTORS }}
           
           # 方式五：Pushover
           PUSHOVER_USER_KEY: ${{ secrets.PUSHOVER_USER_KEY }}
@@ -579,6 +597,15 @@ jobs:
             python main.py $FORCE_RUN_ARG
           fi
       
+      - name: 保存滚动复盘记录
+        if: always() && steps.digest.outcome == 'success' && steps.digest.outputs.enabled == 'true'
+        uses: actions/upload-artifact@v6
+        with:
+          name: dsa-digest-v1
+          path: data/digest/journal.json
+          retention-days: 60
+          if-no-files-found: error
+
       - name: 上传分析报告
         uses: actions/upload-artifact@v6
         if: always()

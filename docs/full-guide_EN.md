@@ -93,6 +93,7 @@ Go to your forked repo → `Settings` → `Secrets and variables` → `Actions` 
 | `EMAIL_PASSWORD` | Email authorization code (not login password) | Optional |
 | `EMAIL_RECEIVERS` | Receiver emails (comma-separated, leave empty to send to self) | Optional |
 | `EMAIL_SENDER_NAME` | Sender display name | Optional |
+| `EMAIL_SECTORS` | Chinese dashboard email groups, e.g. `Banks:600000,600036;Energy:300750,002594;ETF:510300,QQQ`. Set in `.env`, Docker or a GitHub Actions repository variable. Affects presentation only, not stock selection or recipients. Leave blank for the original summary. | Optional |
 | `STOCK_GROUP_N` / `EMAIL_GROUP_N` | Email routing groups (Issue #268): `STOCK_GROUP_N` should be a subset of `STOCK_LIST`; affects email recipients only, not analysis scope or other channels | Optional |
 | `PUSHPLUS_TOKEN` | PushPlus Token ([Get here](https://www.pushplus.plus), Chinese push service) | Optional |
 | `SERVERCHAN3_SENDKEY` | ServerChan v3 Sendkey ([Get here](https://sc3.ft07.com/), mobile app push service) | Optional |
@@ -1108,6 +1109,12 @@ For a full illustrated troubleshooting guide, see [docs/bot/feishu-bot-config.md
 5. (Optional) To send to Topic, set `TELEGRAM_MESSAGE_THREAD_ID` (get from Topic link)
 
 ### Email
+
+With `EMAIL_SECTORS`, Chinese dashboard emails highlight risk plans with validated levels, then list all reported symbols by descending score with ties grouped. Multi-stock groups appear by descending median score, members by descending individual score. Direction counts and score spreads describe only this report's watchlist, not index performance or changes over time. Singletons and groups with duplicate report codes are shown individually. A-share ETFs are separated automatically; put overseas funds under `ETF:`. The first configured group wins for duplicate assignments. Unmatched symbols remain visible in an ungrouped section.
+
+On `main`, `stocks-only` runs with this repository variable set start a morning (07–08 hours) or evening (18–20 hours, Beijing time) edition. Morning plans for mainland China and evening US plans are checked against the corresponding session after close. Weekends emphasize weekly reviews and upcoming events. Only pre-open SMTP acceptance qualifies a plan for review. Daily bars can verify prices, volume ratios and explicit MA conditions, not executions or returns from a trade. Same-edition score deltas use exact exchange-session lags of 1, 5 and 20 and require matching complete sector membership. Missing periods are omitted.
+
+Ungrouped Chinese aggregate mail keeps the first accepted edition in a rolling `dsa-digest-v1` Actions artifact (75 days of entries, 60 days of artifact retention). Scores, original suggestions, levels, bar facts and checks have the same visibility as Actions artifacts; addresses and credentials are excluded. Clear `EMAIL_SECTORS` to return to the original format.
 
 1. Enable SMTP service for your email
 2. Get authorization code (not login password)
